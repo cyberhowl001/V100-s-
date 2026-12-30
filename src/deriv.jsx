@@ -29,27 +29,55 @@ function analyse(c,S=3){
 }
 const atr=c=>{let s=0;for(let i=c.length-14;i<c.length;i++){const p=c[i-1].close;s+=Math.max(c[i].high,p)-Math.min(c[i].low,p)}return s/14};
 
-function draw(cv,bars,m,trade,show,gran){
+const AXIS=76, FOOT=18;
+function draw(cv,bars,m,trade,show,gran,epoch,cross){
   if(!bars.length||!m)return;
-  const r=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;cv.width=W*r;cv.height=H*r;
-  const g=cv.getContext('2d');g.scale(r,r);g.font='11px system-ui';
+  const r=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;cv.width=W*r;cv.height=H*r;
+  const g=cv.getContext('2d');g.scale(r,r);g.font='12px system-ui';
   const dark=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const UP='#16a34a',DN='#dc2626',INK=dark?'#e2e8f0':'#0f172a',MUTE='#64748b';
-  const v=bars.slice(-show),w=(W-58)/v.length;
+  const UP='#26a69a',DN='#ef4444',INK=dark?'#e2e8f0':'#0f172a',MUTE='#64748b',GRID=dark?'#334155':'#e2e8f0';
+  const v=bars.slice(-show),PW=W-AXIS,PH=H-FOOT,w=PW/(v.length+2);
   let hi=Math.max(...v.map(k=>k.high)),lo=Math.min(...v.map(k=>k.low));
   if(trade){hi=Math.max(hi,trade.sl,trade.tp);lo=Math.min(lo,trade.sl,trade.tp)}
-  const pad=(hi-lo)*0.05||1;hi+=pad;lo-=pad;
-  const Y=p=>(hi-p)/(hi-lo)*H,X=t=>Math.max(0,((t-v[0].t)/gran+0.5)*w);
-  const line=(x1,x2,p,col,label,dash)=>{g.strokeStyle=g.fillStyle=col;g.setLineDash(dash||[]);g.beginPath();g.moveTo(x1,Y(p));g.lineTo(x2,Y(p));g.stroke();g.setLineDash([]);g.fillText(label,Math.min(x2+2,W-56),Y(p)-2)};
+  const pad=(hi-lo)*0.06||1;hi+=pad;lo-=pad;
+  const Y=p=>(hi-p)/(hi-lo)*PH,price=y=>hi-y/PH*(hi-lo),X=t=>Math.max(0,((t-v[0].t)/gran+0.5)*w);
+  const stroke=(x1,y1,x2,y2,col,dash)=>{g.strokeStyle=col;g.setLineDash(dash||[]);g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke();g.setLineDash([])};
+  const stamp=t=>{const d=new Date(t*1000).toISOString();return gran>=3600?`${d.slice(8,10)}/${d.slice(5,7)} ${d.slice(11,16)}`:d.slice(11,16)};
+
+  // price scale: evenly spaced numbers with dashed grid lines
+  for(let y=14;y<PH-6;y+=34){stroke(0,y,PW,y,GRID,[6,5]);g.fillStyle=INK;g.fillText(price(y).toFixed(2),PW+6,y+4)}
+  stroke(PW,0,PW,PH,GRID);
+  const every=Math.max(1,Math.ceil(70/w));
+  for(let i=0;i<v.length;i+=every){const x=i*w+w/2;stroke(x,0,x,PH,GRID,[6,5]);g.fillStyle=MUTE;g.fillText(stamp(v[i].t),Math.max(0,x-16),H-4)}
+
+  const label=(x,p,text)=>g.fillText(text,Math.min(x,PW-60),Y(p)-3);
   for(const[z,col,name]of[[m.obB,UP,'Bull OB'],[m.obS,DN,'Bear OB'],[m.fB,'#3b82c4','Bull FVG'],[m.fS,'#a562c9','Bear FVG']]){
-    if(!z)continue;g.fillStyle=col;g.globalAlpha=0.18;g.fillRect(X(z.t),Y(z.top),W-58-X(z.t),Y(z.bot)-Y(z.top));g.globalAlpha=1;g.fillText(name,W-56,Y(z.top)+10);}
-  v.forEach((k,i)=>{const x=i*w+w/2;g.strokeStyle=g.fillStyle=k.close>=k.open?UP:DN;g.beginPath();g.moveTo(x,Y(k.high));g.lineTo(x,Y(k.low));g.stroke();
-    g.fillRect(x-w*0.35,Y(Math.max(k.open,k.close)),w*0.7,Math.max(1,Math.abs(Y(k.open)-Y(k.close))))});
+    if(!z)continue;g.fillStyle=col;g.globalAlpha=0.18;g.fillRect(X(z.t),Y(z.top),PW-X(z.t),Y(z.bot)-Y(z.top));g.globalAlpha=1;g.fillText(name,PW-58,Y(z.top)+11)}
+  v.forEach((k,i)=>{const x=i*w+w/2,col=k.close>=k.open?UP:DN;stroke(x,Y(k.high),x,Y(k.low),col);
+    g.fillStyle=col;g.fillRect(x-w*0.35,Y(Math.max(k.open,k.close)),w*0.7,Math.max(1,Math.abs(Y(k.open)-Y(k.close))))});
   for(const e of m.ev){if(e.to<v[0].t)continue;const col=e.d>0?UP:DN;
-    if(e.from)line(X(e.from),X(e.to),e.p,col,e.name);else{g.fillStyle='#d98a00';g.fillText('sweep',X(e.to)-14,Y(e.p)+(e.d>0?-3:11))}}
-  if(m.hi>m.lo)line(0,W-58,(m.hi+m.lo)/2,MUTE,'50%',[2,4]);
-  line(0,W-58,v[v.length-1].close,INK,v[v.length-1].close.toFixed(2),[1,3]);
-  if(trade){line(0,W-58,trade.entry,'#3b82c4','Entry');line(0,W-58,trade.sl,DN,'SL');line(0,W-58,trade.tp,UP,'TP')}
+    if(e.from){stroke(X(e.from),Y(e.p),X(e.to),Y(e.p),col);g.fillStyle=col;label(X(e.to)+2,e.p,e.name)}
+    else{g.fillStyle='#d98a00';g.fillText('sweep',X(e.to)-14,Y(e.p)+(e.d>0?-3:12))}}
+  if(m.hi>m.lo){const mid=(m.hi+m.lo)/2;stroke(0,Y(mid),PW,Y(mid),MUTE,[2,4]);g.fillStyle=MUTE;label(2,mid,'50%')}
+
+  // coloured price tags on the scale
+  const tag=(y,col,lines)=>{const h=lines.length*15+4;y=Math.min(Math.max(y-9,0),PH-h);g.fillStyle=col;g.fillRect(PW,y,AXIS,h);g.fillStyle='#fff';lines.forEach((t,i)=>g.fillText(t,PW+6,y+14+i*15))};
+  const level=(p,col,name)=>{stroke(0,Y(p),PW,Y(p),col);g.fillStyle=col;label(2,p,name);tag(Y(p),col,[p.toFixed(2)])};
+  if(trade){level(trade.entry,'#3b82c4','Entry');level(trade.sl,DN,'SL');level(trade.tp,'#16a34a','TP')}
+  const last=v[v.length-1],col=last.close>=last.open?UP:DN,left=Math.max(0,last.t+gran-epoch),two=n=>String(n).padStart(2,'0');
+  const clock=left>=3600?`${Math.floor(left/3600)}:${two(Math.floor(left/60)%60)}:${two(left%60)}`:`${two(Math.floor(left/60))}:${two(left%60)}`;
+  stroke(0,Y(last.close),PW,Y(last.close),col);
+  tag(Y(last.close),col,[last.close.toFixed(2),clock]);
+
+  // crosshair
+  if(cross){
+    const x=Math.min(Math.max(cross.x,0),PW),y=Math.min(Math.max(cross.y,0),PH);
+    stroke(x,0,x,PH,MUTE,[4,3]);stroke(0,y,PW,y,MUTE,[4,3]);
+    tag(y,'#334155',[price(y).toFixed(2)]);
+    const i=Math.floor(x/w),k=v[i];
+    if(k){const tx=Math.min(Math.max(x-40,0),PW-80);g.fillStyle='#334155';g.fillRect(tx,PH,80,FOOT);g.fillStyle='#fff';g.fillText(stamp(k.t),tx+6,H-4);
+      g.fillStyle=INK;g.fillText(`O ${k.open.toFixed(2)}  H ${k.high.toFixed(2)}  L ${k.low.toFixed(2)}  C ${k.close.toFixed(2)}`,4,12)}
+  }
 }
 
 function findSignal(done,m,big,price,gran,used,useBias){
@@ -67,6 +95,10 @@ function findSignal(done,m,big,price,gran,used,useBias){
 }
 
 const h=React.createElement;
+const FRAMES=[[60,'M1'],[300,'M5'],[900,'M15'],[1800,'M30'],[3600,'H1'],[14400,'H4']];
+// higher timeframe used for each chart timeframe
+const HIGHER={60:900,300:3600,900:3600,1800:14400,3600:14400,14400:86400};
+const NAMES={900:'M15',3600:'H1',14400:'H4',86400:'D1'};
 const SERVERS=['wss://api.derivws.com/trading/v1/options/ws/public','wss://ws.derivws.com/websockets/v3?app_id=1089'];
 let server=0; // switches to the backup when one fails
 export default function DerivChart(){
@@ -76,18 +108,27 @@ export default function DerivChart(){
   const [view,setView]=useState({status:'Connecting to Deriv…'}),[sound,setSound]=useState(false);
   const canvas=useRef(null),audio=useRef(null),data=useRef({bars:[]}),zoom=useRef(60);
   zoom.current=show;
+  const cross=useRef(null);
+  const [crossOn,setCrossOn]=useState(true);
+  const point=e=>{
+    if(!crossOn)return;
+    const box=e.currentTarget.getBoundingClientRect();
+    cross.current={x:e.clientX-box.left,y:e.clientY-box.top};
+    data.current.paint&&data.current.paint();
+  };
+  const clear=()=>{cross.current=null;data.current.paint&&data.current.paint()};
   const beep=()=>{
     navigator.vibrate&&navigator.vibrate([300,100,300]);
     const a=audio.current;if(!a)return;const o=a.createOscillator();o.connect(a.destination);o.start();o.stop(a.currentTime+0.6);
   };
 
   useEffect(()=>{
-    const bigGran=gran===60?900:3600;
+    const bigGran=HIGHER[gran];
     let ws,dead=false,retry;
     const s=data.current={bars:[],m:null,big:null,trade:null,used:0,lastDone:0,price:0,tickAt:0,epoch:0,dp:2,msg:'',opened:0};
     const send=o=>ws&&ws.readyState===1&&ws.send(JSON.stringify(o));
     const history=(g,id)=>send({ticks_history:sym,style:'candles',end:'latest',count:301,granularity:g,req_id:id});
-    const paint=()=>{if(canvas.current)draw(canvas.current,s.bars,s.m,s.trade,zoom.current,gran)};
+    const paint=()=>{if(canvas.current)draw(canvas.current,s.bars,s.m,s.trade,zoom.current,gran,s.epoch,cross.current)};
     s.paint=paint;
     const publish=status=>setView({status,price:s.price?s.price.toFixed(s.dp):'',epoch:s.epoch,trade:s.trade,msg:s.msg,dp:s.dp,
       bias:s.big&&s.big.trend,trend:s.m&&s.m.trend,mid:s.m&&(s.m.hi+s.m.lo)/2,now:s.price,
@@ -151,19 +192,21 @@ export default function DerivChart(){
     h('div',{className:'flex flex-wrap items-end justify-between gap-2'},
       h('div',null,h('div',{className:'text-sm text-slate-500'},'Volatility 100 (1s)'),
         h('div',{className:'text-3xl font-bold tabular-nums'},view.price||'…')),
-      h('div',{className:'flex gap-2'},
+      h('div',{className:'flex flex-wrap gap-2'},
         h('select',{className:btn,value:gran,'aria-label':'Timeframe',onChange:e=>setGran(+e.target.value)},
-          [[60,'M1'],[300,'M5'],[900,'M15']].map(([v,n])=>h('option',{key:v,value:v},n))),
+          FRAMES.map(([v,n])=>h('option',{key:v,value:v},n))),
+        h('button',{className:btn,onClick:()=>{setCrossOn(!crossOn);clear()}},crossOn?'Crosshair on':'Crosshair off'),
         h('button',{className:btn,onClick:()=>setShow(show===60?120:show===120?40:60)},'Zoom'),
         h('button',{className:btn,onClick:()=>{audio.current=sound?null:new AudioContext();setSound(!sound);beep()}},sound?'Sound on':'Sound off'))),
     h('div',{className:'my-2 text-sm '+(live?'text-green-600':'text-red-600')},view.status,
       live?` · ${new Date(view.epoch*1000).toISOString().slice(11,19)} GMT · candle closes in ${Math.floor(view.left/60)}m ${view.left%60}s`:''),
-    h('div',{className:card},h('canvas',{ref:canvas,className:'block w-full h-[55vh]'})),
+    h('div',{className:card},h('canvas',{ref:canvas,className:'block w-full h-[65vh] select-none cursor-crosshair',style:{touchAction:crossOn?'none':'auto'},
+      onPointerDown:point,onPointerMove:point,onPointerLeave:e=>{if(e.pointerType==='mouse')clear()}})),
     h('div',{className:card+' my-3 text-lg font-bold '+(t?(t.d>0?'text-green-600':'text-red-600'):'')},
       t?`${t.d>0?'BUY':'SELL'}: entry ${t.entry.toFixed(view.dp)}, SL ${t.sl.toFixed(view.dp)}, TP ${t.tp.toFixed(view.dp)}${live?'':' (not updating)'}`:view.msg||'No signal. Wait.'),
     h('div',{className:'grid grid-cols-3 gap-2'},
       stat('This chart',word(view.trend)),
-      stat(gran===60?'M15 trend':'H1 trend',word(view.bias)),
+      stat(NAMES[HIGHER[gran]]+' trend',word(view.bias)),
       stat('Price zone',view.mid?(view.now<view.mid?'discount':'premium'):'…')),
     h('label',{className:'mt-3 flex items-center gap-2 text-sm'},
       h('input',{type:'checkbox',checked:useBias,onChange:e=>setBias(e.target.checked)}),
