@@ -104,6 +104,7 @@ let server=0; // switches to the backup when one fails
 export default function DerivChart(){
   const sym='1HZ100V';
   const [gran,setGran]=useState(300),[show,setShow]=useState(60);
+  const [swing,setSwing]=useState(2); // candles each side of a swing point
   const [useBias,setBias]=useState(false),bias=useRef(false);bias.current=useBias;
   const [view,setView]=useState({status:'Connecting to Deriv…'}),[sound,setSound]=useState(false);
   const canvas=useRef(null),audio=useRef(null),data=useRef({bars:[]}),zoom=useRef(60);
@@ -137,9 +138,9 @@ export default function DerivChart(){
     function onCandles(a){
       const c=a.candles.map(k=>({t:+k.epoch,open:+k.open,high:+k.high,low:+k.low,close:+k.close}));
       if(c.length<50)return;
-      if(a.req_id===2){s.big=analyse(c.slice(0,-1));return}
+      if(a.req_id===2){s.big=analyse(c.slice(0,-1),swing);return}
       s.bars=c;const done=c.slice(0,-1),t=done[done.length-1].t;
-      s.m=analyse(done);
+      s.m=analyse(done,swing);
       // signal only when a new candle has just closed
       if(s.lastDone&&t!==s.lastDone&&!s.trade&&s.price){
         const sg=findSignal(done,s.m,s.big,s.price,gran,s.used,bias.current);
@@ -180,7 +181,7 @@ export default function DerivChart(){
       if(Date.now()-(s.tickAt||s.opened)>10000&&ws.readyState<2){publish('No live prices. Do not trade from this screen.');ws.close()}
     },3000);
     return()=>{dead=true;clearTimeout(retry);clearInterval(watch);ws.close()};
-  },[gran]);
+  },[gran,swing]);
 
   useEffect(()=>{data.current.paint&&data.current.paint()},[show]);
 
@@ -195,6 +196,8 @@ export default function DerivChart(){
       h('div',{className:'flex flex-wrap gap-2'},
         h('select',{className:btn,value:gran,'aria-label':'Timeframe',onChange:e=>setGran(+e.target.value)},
           FRAMES.map(([v,n])=>h('option',{key:v,value:v},n))),
+        h('select',{className:btn,value:swing,'aria-label':'SMC detail',onChange:e=>setSwing(+e.target.value)},
+          [[3,'Detail: low'],[2,'Detail: medium'],[1,'Detail: high']].map(([v,n])=>h('option',{key:v,value:v},n))),
         h('button',{className:btn,onClick:()=>{setCrossOn(!crossOn);clear()}},crossOn?'Crosshair on':'Crosshair off'),
         h('button',{className:btn,onClick:()=>setShow(show===60?120:show===120?40:60)},'Zoom'),
         h('button',{className:btn,onClick:()=>{audio.current=sound?null:new AudioContext();setSound(!sound);beep()}},sound?'Sound on':'Sound off'))),
